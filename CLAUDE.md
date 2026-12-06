@@ -88,7 +88,9 @@ The user asked for this so other people can set the bot up on their own screens.
 - **Real 720p results** (2026-11-22, user snips of the game's 1280x720 area, plus one mss grab): the user reported the clicks on the second monitor work. One more round 0.79 (counts with `MATCH_THRESHOLD_SCALED`), SPACE 0.92, portrait 0.94, LSHIFT 0.47, **storage-full message 0.55** (text spaced ~4% wider and wrapped differently at 720p; details and everything tried in `BOT_NOTES.md`, Image matching). So the 3-click backup trigger was built (below, Done).
 - **The user's idea, not adopted yet (2026-11-22):** replace the 2-line message crop with the first line's first few words, at 1080p, for every size (wrap-proof). Tested: it doesn't help at 720p by itself (0.57, the text is drawn wider, not just wrapped); with extra stretched matching "A player in your team" reaches 0.78, longer pieces less. Claude recommended keeping the full message (most distinctive; a false trigger smelts gear) and relying on the backup at other sizes. The user then snipped the same words at both sizes: 418 px at 1080p vs 288 px at 720p (279 expected), drifting ~9 px along the line, and agreed: the full message stays the trigger at its own size, and **the backup is the main storage-full detection at other resolutions** (user, 2026-11-22).
 
-### GUI and exe: built 2026-11-23, not yet run by the user
+### GUI and exe: built 2026-11-23, run on the real game 2026-12-06
+
+**Real-game run (user, 2026-12-05/06):** the built exe (`dist\`, admin build) ran overnight from the window, about 11 h. The loop worked; the storage-full routine ran 18 times, all 13 steps each time, every time triggered by the message at 1.00 (the backup never fired; the Legendary popup always showed). F8 pause/resume worked. Snap and crop opened from the window's Setup tools, and F10 brought the window back. Routine runs came closer together through the night (about 60 min apart at first, about 17 by the end): gear above `SMELT_RATING` piles up, so each smelt frees less. Stop worked too. Still to try: the GitHub workflow (first `v*` tag).
 
 The user asked for a simple GUI and an exe so other people can use the bot. Built as agreed below; details in `BOT_NOTES.md` (The settings file, The window, The exe). Tested with the bot and Windows stubbed (`gui_test`), in the simulation, and as a built exe (`check` on the user's screenshots gave the same scores; the window's self-test). Never run against the real game by Claude.
 
@@ -103,7 +105,7 @@ The user asked for a simple GUI and an exe so other people can use the bot. Buil
 
 The remaining resize cost is Tk redrawing each widget (measured; see `BOT_NOTES.md`). Claude left it, since resizing is rare and the alternatives are fewer widgets or another toolkit.
 
-**Next, by the user:** build with `build.ps1` (a build with the admin prompt is in `dist\` already), unzip to a fresh folder outside the project, start `BloodHuntAFK.exe`, Key test, then Start and a round or two. Then try the Setup tools menu once (it opens the commands in a console window). The GitHub workflow hasn't run yet: the first `v*` tag pushed is its first test.
+**Next, by the user:** push and tag `v1.0`. The GitHub workflow hasn't run yet: that first `v*` tag is its first test, and it makes a draft release for the user to try and publish.
 
 Agreed with the user:
 - **tkinter window.**
@@ -123,6 +125,8 @@ Agreed with the user:
 - **The smelt rating is one setting, `SMELT_RATING`** (the user, 2026-11-23, after asking whether the typed rating was tied to the profile). It was the text of each profile's `type` step since 2026-11-21, not by choice but because the whole routine went into `profile.json`. Now the step types `{SMELT_RATING}` (any `{SETTING}` in a `type` step is filled in), so every profile smelts at the same rating, and the window shows it as an ordinary setting. A profile whose step still holds a number keeps typing that, and the window says the setting isn't used there.
 
 ### Future, agreed with the user
+
+- **Rethink the setup for new users** (the user, 2026-12-06; possibly a new version): the user finds snap/crop not clear enough for someone completely new. A concrete case: `crop` in a fresh exe folder (no `shots/`) prints "No screenshots ... Run snap first" and then lists every image as `[ done ]`. "done" means the image exists, but next to "no screenshots" it reads as a contradiction, and it tells you to run snap when nothing is needed. Not started; the user wants to go back to the drawing board first.
 
 - **Image check before each routine step** (deferred by the user, 2026-11-21): before each click, check the spot against a small image, waiting a few seconds for slow menus, and abort if it never matches. Notes from the user: for the Play now step, check the **PREPARE** button, not PLAY NOW, because PLAY NOW has a lightning animation. Crop these images from `snap` screenshots, not from the step screenshots in `profiles/16x9/routines/` (they come from a different capture path and score only ~0.84).
 
