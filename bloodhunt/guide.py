@@ -259,6 +259,15 @@ def _summary(p):
 
 
 # ── routine record ──────────────────────────────────────────────────────────
+def _where_to_change(name):
+    """Where a setting a routine types can be changed, and its default: shown by `routine record`."""
+    from . import gui, settings_file       # here, so the other commands don't load tkinter
+    tab = "Main" if any(name == f[0] for _, fields in gui.MAIN for f in fields) else "Advanced"
+    default, now = settings_file.DEFAULTS.get(name), getattr(cfg, name)
+    return (f"change what the bot types in the window's {tab} tab, or {name} in settings.py; "
+            f"default is {default}" + (f", now {now}" if now != default else ""))
+
+
 def record(p, rname, screen, keys):
     """The user does the routine by hand; every click is recorded (keys aren't). The steps, waits and
     typing come from an existing profile's routine; only the click spots are new. p is the profile itself
@@ -269,29 +278,39 @@ def record(p, rname, screen, keys):
         sys.exit(f"No profile has a {rname!r} routine to follow.")
     recipe = src.routines[rname]
     clicks = [s for s in recipe if "click" in s]
-    routines.check_typing(rname, recipe)   # the rating has to be typeable: you type it by hand now
-    typed = next((routines.typed(s["type"]) for s in recipe if "type" in s), None)
+    routines.check_typing(rname, recipe)   # caught now, not at the bot's first full storage
+    types = any("type" in s for s in recipe)
     print(f"Recording the {rname} routine for profile {p}. Steps from profile {src.name}.\n\n"
           "Before you start:\n"
-          "  - Be on the VICTORY / DEFEAT screen, with PREPARE showing. The routine ends by clicking START,\n"
-          "    which from anywhere else could start a different mode (like Quick Match).\n"
-          + (f"  - Have at least one Legendary item rated {typed} or below in your storage, so the\n"
-             "    'Currently contains Legendary quality gear' popup appears after SMELT: its CONFIRM is one\n"
-             "    of the clicks.\n" if typed and any("legendary" in s.get("hint", "").lower() for s in clicks) else "")
-          + "  - Make exactly these clicks, in this order, and no others (clicking empty space counts too).\n"
+          + ("  - Have at least one Legendary item rated at or below the rating you'll type, so the\n"
+             "    'Currently contains Legendary quality gear' popup appears.\n" if types else "")
+          + "  - Be on the VICTORY / DEFEAT screen, with PREPARE showing.\n"
+          "  - Make exactly these clicks, in this order, and no others (clicking empty space counts too).\n"
           "    Each one beeps. Key presses aren't recorded, but do them where it says.\n")
-    k = 0
+    todo, notes = [], []                   # per click: what to do (typing and keys join the click before)
     for s in recipe:
         if "click" in s:
-            k += 1
-            print(f"  {k:>2}. click {s.get('hint') or s['name']}")
-        elif "type" in s:
-            print(f"      then type {routines.describe_type(s['type'])}  (not recorded)")
-        else:
-            print(f"      then press {s['key'].upper()}  (not recorded)")
+            todo.append(f"click {s.get('hint') or s['name']}")
+            notes.append("")
+            continue
+        if "key" in s:
+            then = f"press {s['key'].upper()}"
+        else:                              # what you type isn't recorded; the bot types the setting
+            then = s.get("hint") or f"type {routines.typed(s['type'])}"
+            if todo:
+                notes[-1] += "".join(f"\n      ({_where_to_change(n)})"
+                                     for n in routines.SETTING_IN_TEXT.findall(s["type"]))
+        if todo:
+            todo[-1] += f" then {then}"
+        else:                              # a routine that starts with a key or typing (none does yet)
+            print(f"  First {then}.")
+    print("\n".join(f"  {i + 1:>2}. {line}{note}" for i, (line, note) in enumerate(zip(todo, notes))))
     print(f"\n{len(clicks)} clicks. F9 = undo the last click, F10 = cancel. Clicks only count once the game\n"
           "has been the front window for half a second, so the click that brings it to the front doesn't.")
     input("\nPress Enter here, then switch to the game and start. ")
+    beep(1000, 60)
+    beep(1000, 60)
+    print(f"\nRecording. Next: 1. {todo[0]}")
 
     got = []                               # (x, y, screenshot) at each click, in the profile's pixels
     converted = False
@@ -305,7 +324,7 @@ def record(p, rname, screen, keys):
         if keys.tapped(cfg.UNDO_KEY) and got:
             got.pop()
             beep(500, 200)
-            print(f"  undone: next is {len(got) + 1}. {clicks[len(got)]['name']}")
+            print(f"  undone. Next: {len(got) + 1}. {todo[len(got)]}")
         now = time.monotonic()
         if winapi.game_in_front():
             front_since = front_since or now
@@ -330,8 +349,11 @@ def record(p, rname, screen, keys):
                     frame = cv2.resize(frame, p.screen, interpolation=cv2.INTER_AREA)
                     converted = True
                 got.append((x, y, frame))
-                beep(1600 if len(got) == len(clicks) else 1200, 60)
+                done = len(got) == len(clicks)
+                beep(1600 if done else 1200, 60)
                 print(f"  {len(got):>2}/{len(clicks)} {clicks[len(got) - 1]['name']}: {x},{y}")
+                if not done:
+                    print(f"      Next: {len(got) + 1}. {todo[len(got)]}")
         was_down = down
         time.sleep(0.005)
 

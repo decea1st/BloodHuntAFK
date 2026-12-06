@@ -3,5 +3,21 @@
   "click_at": {
     "click_skip": [2312, 1556]
   },
-  "routines": {}
+  "routines": {
+    "storage_full": [
+      {"name": "Prepare",          "click": [1803, 1416], "wait": 7,   "shot": "01_results.png",       "hint": "PREPARE, bottom right, left of ONE MORE ROUND"},
+      {"name": "Forge tab",        "click": [746, 54],   "wait": 1,   "shot": "02_hero.png",          "hint": "the FORGE tab at the top"},
+      {"name": "Filter",           "click": [300, 309],  "wait": 1,   "shot": "03_forge.png",         "hint": "FILTER, above the gear list on the left"},
+      {"name": "Rating box",       "click": [1584, 798], "wait": 0.5, "shot": "04_filter.png",        "hint": "the number box on the SHOW RATING ... OR BELOW line"},
+      {"name": "Type rating",      "type": "{SMELT_RATING}", "wait": 0.3, "shot": "04_filter.png",        "hint": "type a rating"},
+      {"name": "Confirm",          "click": [1009, 1247], "wait": 0.3, "shot": "04_filter.png",        "hint": "CONFIRM, under the filter"},
+      {"name": "Select all",       "click": [433, 1309], "wait": 0.5, "shot": "05_forge_filtered.png", "hint": "SELECT ALL, under the gear list"},
+      {"name": "Smelt",            "click": [1637, 1217], "wait": 3,   "shot": "06_selected.png",      "hint": "SMELT"},
+      {"name": "Confirm smelt",    "click": [909, 1187], "wait": 4,   "shot": "06b_smelt_confirm.png", "hint": "CONFIRM on the popup"},
+      {"name": "Dismiss rewards",  "key": "space",       "wait": 0.5, "shot": "07_acquired.png",      "hint": "press SPACE to close the rewards"},
+      {"name": "Overview tab",     "click": [515, 50],   "wait": 1.5, "shot": "08_forge_smelted.png", "hint": "the OVERVIEW tab at the top"},
+      {"name": "Play now",         "click": [1759, 1447], "wait": 2.5, "shot": "09_overview.png",      "hint": "PLAY NOW"},
+      {"name": "Start",            "click": [2214, 1368], "wait": 0,   "shot": "10_play.png",          "hint": "START"}
+    ]
+  }
 }
