@@ -84,6 +84,7 @@ RULES = {                                     # numbers are "0 or more" unless l
 }
 SMELT_FIELDS = {"RUN_ROUTINES", "SMELT_RATING", "BACKUP_ROUTINE_AFTER"}   # greyed out without a routine
 UNITS = {"SEARCH_MARGIN": "pixels (empty = all)"}   # notes beside Advanced fields (the help says more)
+HELP_DEFAULT = "Point at a setting to see what it does."
 WARNING = ("Automation is against Marvel Rivals' rules: using this bot can get your account banned. "
            "It makes no attempt to hide from anti-cheat.")
 
@@ -310,7 +311,9 @@ class App:
         self._polling = False
         self._quiet = False
         self._last_error = None            # the last error poll() logged, so a repeating one isn't logged 5x a second
-        self._shown = {}                 # widget -> text last set, so poll() only changes what changed
+        self._shown = {}                   # widget -> text last set, so poll() only changes what changed
+        self._ctl_sig = None               # what the buttons were last set for (_controls)
+        self.lbl_smelt = None              # the note under the storage-full fields (made by _fill_tabs)
         self._build()
         sys.stdout = _Output(self.events, sys.stdout)
         sys.stderr = _Output(self.events, sys.stderr)
@@ -325,10 +328,11 @@ class App:
 
     # ── building the window ─────────────────────────────────────────────────
     def _build(self):
+        """Status, buttons and the log on the left; the settings tabs, their help and Save on the right."""
         root = self.root
         root.title(TITLE)
         self.px = root.winfo_fpixels("1i") / 96            # Windows' display scale (1.0 at 100%)
-        self.pad = pad = max(4, round(8 * self.px))
+        self.pad = max(4, round(8 * self.px))
         try:
             ttk.Style().theme_use("vista")
         except tk.TclError:
@@ -345,17 +349,23 @@ class App:
         # into that width on every step of a window resize. So the two columns share the width in a fixed
         # proportion (uniform), and text widgets ask for no width of their own (width=1) and fill what
         # they're given; wrapped ones wrap at their own width (_wrap).
-        outer = ttk.Frame(root, padding=pad)
+        outer = ttk.Frame(root, padding=self.pad)
         outer.pack(fill="both", expand=True)
         outer.columnconfigure(0, weight=5, uniform="side")
         outer.columnconfigure(1, weight=4, uniform="side")
         outer.rowconfigure(0, weight=1)
         left = ttk.Frame(outer)
-        left.grid(row=0, column=0, sticky="nsew", padx=(0, pad))
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, self.pad))
         right = ttk.Frame(outer)
         right.grid(row=0, column=1, sticky="nsew")
+        self._build_status(left)
+        self._build_buttons(left)
+        self._build_log(left)
+        self._build_settings_side(right)
+        root.bind_all("<MouseWheel>", self._wheel, add="+")
 
-        box = ttk.LabelFrame(left, text="Status", padding=pad)
+    def _build_status(self, parent):
+        box = ttk.LabelFrame(parent, text="Status", padding=self.pad)
         box.pack(fill="x")
         self.lbl_bot = ttk.Label(box, font=self.bold, width=1)
         self.lbl_profile = ttk.Label(box, width=1)
@@ -369,14 +379,17 @@ class App:
                                       "programs with lower rights. Close this and start it again as administrator.")
                        ).pack(fill="x")
 
-        row = ttk.Frame(left)
+    def _build_buttons(self, parent):
+        pad = self.pad
+        row = ttk.Frame(parent)
         row.pack(fill="x", pady=(pad, 0))
         self.btn_start = ttk.Button(row, text="Start", command=self.start)
         self.btn_pause = ttk.Button(row, text="Pause", command=self.pause, width=16)
         self.btn_stop = ttk.Button(row, text="Stop", command=self.stop, width=14)
         for b in (self.btn_start, self.btn_pause, self.btn_stop):
             b.pack(side="left", padx=(0, pad // 2))
-        row = ttk.Frame(left)
+
+        row = ttk.Frame(parent)
         row.pack(fill="x", pady=(pad // 2, 0))
         self.btn_keytest = ttk.Button(row, text="Key test", command=self.keytest)
         self.btn_check = ttk.Button(row, text="Check screen", command=self.check)
@@ -404,26 +417,29 @@ class App:
                                               "README.md, Other screen sizes, has the steps.")):
             widget.bind("<Enter>", lambda _e, t=text: self._help(t), add="+")
 
-        ttk.Label(left, text="Log").pack(anchor="w", pady=(pad, 0))
-        self.logbox = ScrolledText(left, width=1, height=1, wrap="word", font=("Consolas", 9), state="disabled",
+    def _build_log(self, parent):
+        ttk.Label(parent, text="Log").pack(anchor="w", pady=(self.pad, 0))
+        self.logbox = ScrolledText(parent, width=1, height=1, wrap="word", font=("Consolas", 9), state="disabled",
                                    relief="solid", borderwidth=1)
         self.logbox.pack(fill="both", expand=True)
-        self._wrap(ttk.Label(left, text=WARNING, foreground=GREY, justify="left", width=1)).pack(
-            fill="x", pady=(pad // 2, 0))
+        self._wrap(ttk.Label(parent, text=WARNING, foreground=GREY, justify="left", width=1)).pack(
+            fill="x", pady=(self.pad // 2, 0))
 
-        self.tabs = ttk.Notebook(right)
+    def _build_settings_side(self, parent):
+        """The Settings and Advanced tabs (filled by _fill_tabs), the help box and Save / Undo."""
+        pad = self.pad
+        self.tabs = ttk.Notebook(parent)
         self.tabs.pack(fill="both", expand=True)
         self.main_tab, self.adv_tab = Scrolled(self.tabs), Scrolled(self.tabs)
         self.tabs.add(self.main_tab, text="Settings")
         self.tabs.add(self.adv_tab, text="Advanced")
-        helpbox = ttk.LabelFrame(right, text="What it does", padding=pad)
+        helpbox = ttk.LabelFrame(parent, text="What it does", padding=pad)
         helpbox.pack(fill="x", pady=(pad, 0))
-        self.help_default = "Point at a setting to see what it does."
-        self.lbl_help = self._wrap(tk.Label(helpbox, text=self.help_default, justify="left", anchor="nw",
+        self.lbl_help = self._wrap(tk.Label(helpbox, text=HELP_DEFAULT, justify="left", anchor="nw",
                                             width=1, height=7,       # 7 lines tall, whatever the text
                                             background=ttk.Style().lookup("TFrame", "background") or "SystemButtonFace"))
         self.lbl_help.pack(fill="x")
-        row = ttk.Frame(right)
+        row = ttk.Frame(parent)
         row.pack(fill="x", pady=(pad // 2, 0))
         self.btn_save = ttk.Button(row, text="Save", command=self.save)
         self.btn_undo = ttk.Button(row, text="Undo changes", command=self.undo)
@@ -431,7 +447,6 @@ class App:
         self.btn_save.pack(side="left", padx=(0, pad // 2))
         self.btn_undo.pack(side="left", padx=(0, pad))
         self.lbl_saved.pack(side="left", fill="x", expand=True)
-        root.bind_all("<MouseWheel>", self._wheel, add="+")
 
     @staticmethod
     def _wrap(label):
@@ -496,9 +511,10 @@ class App:
         self.labels.setdefault(name, label)
         return f
 
-    def _build_settings(self):
+    def _fill_tabs(self):
         """Lay out both tabs for the settings in the file (again when the file gains or loses one)."""
         self.fields, self.labels, self._boxes = {}, {}, {}
+        self.lbl_smelt = None
         self.main_tab.clear()
         self.adv_tab.clear()
         if self.settings_error:
@@ -515,7 +531,7 @@ class App:
                 if name in self.settings and self._field(self.main_tab, box, row, self.settings[name], label, unit):
                     used.add(name)
                     row += 1
-            if title.startswith("When gear storage"):
+            if any(name in SMELT_FIELDS for name, _, _ in items):    # the storage-full box: its note
                 self.lbl_smelt = self._wrap(ttk.Label(box, foreground=GREY, justify="left", width=1))
                 self.lbl_smelt.grid(row=row, column=0, columnspan=3, sticky="ew", pady=(self.pad // 2, 0))
         self._wrap(ttk.Label(self.adv_tab.inner, justify="left", foreground=GREY, width=1,
@@ -568,7 +584,7 @@ class App:
                       tuple((n, _kind(s.value), tuple(s.entries)) for n, s in self.settings.items()))
             if layout != self.layout_key:
                 self.layout_key = layout
-                self._build_settings()
+                self._fill_tabs()
             else:
                 for target, f in self.fields.items():
                     name, key = target if isinstance(target, tuple) else (target, None)
@@ -702,7 +718,7 @@ class App:
         steps = p.routines.get(ROUTINE) if p else None
         self.has_routine = bool(steps)
         own = next((s["type"] for s in steps or [] if "type" in s and "{SMELT_RATING}" not in s["type"]), None)
-        lbl = getattr(self, "lbl_smelt", None)
+        lbl = self.lbl_smelt
         if lbl is not None and lbl.winfo_exists():
             if not p:
                 text = "There's no profile for this screen yet, so nothing is smelted."
@@ -941,7 +957,7 @@ class App:
         paused = bool(running and self.keys and self.keys.paused)
         sig = (running, busy, paused, bool(self.settings_error), self.has_routine, len(self.fields),
                cfg.PAUSE_KEY, cfg.QUIT_KEY)
-        if not force and sig == getattr(self, "_ctl_sig", None):
+        if not force and sig == self._ctl_sig:
             return
         self._ctl_sig = sig
 

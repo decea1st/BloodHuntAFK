@@ -70,7 +70,7 @@ class Status:
 
 # The backup: One more round still there after BACKUP_ROUTINE_AFTER clicks runs the storage-full routine. It's
 # the only button that can need it: with full gear storage it doesn't start a round, and every other way into
-# the forge starts from a different click (the user, 2026-11-23, when a button -> routine table was dropped).
+# the forge starts from a different click.
 BACKUP_BUTTON, BACKUP_ROUTINE = "click_one_more_round", "storage_full"
 
 
@@ -90,19 +90,9 @@ def sort_templates(profile):
     return templates, clicks, ingame, stops, triggers
 
 
-def run(profile, refit=None, keys=None, status=None, start_delay=5):
-    """The loop. refit(size) -> the profile to use when the screen turns out to be another size than
-    `profile` is fitted to (a fullscreen game switches the display to its own resolution when it comes to
-    the front). Default: fit this profile to it. keys: the Hotkeys to obey (the window shares its own, so
-    its Pause and Stop buttons do what F8 and F10 do). status: a Status to keep up to date. start_delay:
-    the countdown before it starts, for switching to the game from the terminal (the window uses 0: the
-    loop waits for the game to be in front anyway)."""
-    refit = refit or profile.fit
-    status = status or Status()
-    templates, clicks, ingame, stops, triggers = sort_templates(profile)
-    if not clicks:
-        sys.exit(f"No click_*.png templates in {rel(profile.templates_dir)} yet. "
-                 "Make them first (snap, then crop).")
+def log_start(profile, templates, clicks, ingame, stops, triggers):
+    """Say what this run will do with the profile, and stop now on a routine that can't type its text (a
+    wrong SMELT_RATING should stop the bot at the start, not when storage fills)."""
     log(f"starting with profile {profile}: {len(clicks)} button(s), {len(ingame)} in-match marker(s), "
         f"{len(stops)} stop sign(s), {len(triggers)} routine trigger(s); "
         f"{sum(t.locked for t in templates)} of {len(templates)} locked to their spot")
@@ -115,7 +105,7 @@ def run(profile, refit=None, keys=None, status=None, start_delay=5):
             "being clicked")
     else:
         for r, steps in profile.routines.items():
-            routines.check_typing(r, steps)        # e.g. SMELT_RATING: stop now, not when storage fills
+            routines.check_typing(r, steps)
             for s in steps:
                 if "type" in s:
                     log(f"the {r} routine types {routines.describe_type(s['type'])}")
@@ -136,6 +126,39 @@ def run(profile, refit=None, keys=None, status=None, start_delay=5):
             log(f"  {t.name} has no .json, so it's searched for on the whole screen (re-crop it to lock it)")
     if not ingame:
         log("no ingame*.png template, so F and X get pressed on every screen")
+
+
+def routine_due(profile, small, triggers, clicks, streak_name, streak, rearm_at, now):
+    """The routine to run on this frame -> (routine name, why) or (None, None). A routine trigger (the
+    storage-full message) first; else the backup: One more round, armed and still there after
+    BACKUP_ROUTINE_AFTER clicks (with full storage it never starts a round, even when the message wasn't
+    seen), runs the storage-full routine instead of being clicked again."""
+    hit = vision.best(small, triggers)
+    if hit:
+        t, score, _ = hit
+        return profile.routine_for(t.name), f"saw {t.name} ({score:.2f})"
+    if (cfg.RUN_ROUTINES and cfg.BACKUP_ROUTINE_AFTER and streak >= cfg.BACKUP_ROUTINE_AFTER
+            and (streak_name or "").lower() == BACKUP_BUTTON and BACKUP_ROUTINE in profile.routines):
+        again = [t for t in clicks if t.name == streak_name and rearm_at.get(t.name, 0) <= now]
+        if vision.best(small, again, skip_dimmed=True):
+            return BACKUP_ROUTINE, f"{streak_name} is still there after {streak} clicks"
+    return None, None
+
+
+def run(profile, refit=None, keys=None, status=None, start_delay=5):
+    """The loop. refit(size) -> the profile to use when the screen turns out to be another size than
+    `profile` is fitted to (a fullscreen game switches the display to its own resolution when it comes to
+    the front). Default: fit this profile to it. keys: the Hotkeys to obey (the window shares its own, so
+    its Pause and Stop buttons do what F8 and F10 do). status: a Status to keep up to date. start_delay:
+    the countdown before it starts, for switching to the game from the terminal (the window uses 0: the
+    loop waits for the game to be in front anyway)."""
+    refit = refit or profile.fit
+    status = status or Status()
+    templates, clicks, ingame, stops, triggers = sort_templates(profile)
+    if not clicks:
+        sys.exit(f"No click_*.png templates in {rel(profile.templates_dir)} yet. "
+                 "Make them first (snap, then crop).")
+    log_start(profile, templates, clicks, ingame, stops, triggers)
     if start_delay:
         countdown(start_delay)
 
@@ -248,20 +271,8 @@ def run(profile, refit=None, keys=None, status=None, start_delay=5):
             log(f"saw {hit[0].name} ({hit[1]:.2f}) - stopping. Screenshot: {rel(path)}")
             break
 
-        # Routine triggers (the storage-full message), before buttons. Then the backup: One more round still
-        # there after BACKUP_ROUTINE_AFTER clicks (it never starts a round with full storage, even when the
-        # message wasn't seen) runs the storage-full routine instead of being clicked again.
-        name = why = None
-        hit = vision.best(small, triggers)
-        if hit:
-            t, score, _ = hit
-            name, why = profile.routine_for(t.name), f"saw {t.name} ({score:.2f})"
-        elif (cfg.RUN_ROUTINES and cfg.BACKUP_ROUTINE_AFTER and streak >= cfg.BACKUP_ROUTINE_AFTER
-              and (streak_name or "").lower() == BACKUP_BUTTON and BACKUP_ROUTINE in profile.routines):
-            again = [t for t in clicks if t.name == streak_name and rearm_at.get(t.name, 0) <= now]
-            if vision.best(small, again, skip_dimmed=True):
-                name = BACKUP_ROUTINE
-                why = f"{streak_name} is still there after {streak} clicks"
+        # Routines (the storage-full smelt) before buttons: see routine_due.
+        name, why = routine_due(profile, small, triggers, clicks, streak_name, streak, rearm_at, now)
         if name:
             path = DEBUG / f"routine_{name}_{stamp()}.png"
             imwrite(path, frame)

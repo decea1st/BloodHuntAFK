@@ -196,35 +196,41 @@ def routine(args, name):
         p = profiles.choose(name, screen.size, create_new=True)
         guide.record(p, args[1].lower() if len(args) > 1 else "storage_full", screen, winapi.Hotkeys())
         return
-    # check draws on the profile's own step screenshots, so it uses the profile's own coordinates.
-    # run fits the profile to the screen after the countdown, when the game is in front.
     p = profiles.choose(name, vision.Screen().size)
     if not p.routines:
         sys.exit(f"Profile {p} has no routines in {rel(p.dir / 'profile.json')}.")
     rname = (args[1] if len(args) > 1 else next(iter(p.routines)) if len(p.routines) == 1 else None)
     if not rname or rname.lower() not in p.routines:
         sys.exit(f"Which routine? Profile {p} has: {', '.join(p.routines)}")
-    rname = rname.lower()
-    steps = p.routines[rname]
     if action == "check":
-        for i, s in enumerate(steps, 1):
-            what = (f"click {s['click'][0]},{s['click'][1]}" if "click" in s else
-                    f"type {routines.describe_type(s['type'])}" if "type" in s else f"press {s['key']}")
-            print(f"  {i:>2}. {s['name']:<18} {what:<16} then wait {s['wait']:g}s   ({s['shot']})")
-        for path in routines.draw(p, rname):
-            print(f"Saved {rel(path)}")
-        print("Each magenta cross is where that step clicks, numbered in order.")
-        size = vision.Screen().size
-        if size != p.screen:
-            sx, sy = size[0] / p.screen[0], size[1] / p.screen[1]
-            print(f"These are {p.screen[0]}x{p.screen[1]} coordinates, as the profile was cropped. On your "
-                  f"{size[0]}x{size[1]} screen each one is multiplied by {sx:.3g}"
-                  + ("" if abs(sx - sy) < 1e-3 else f" across and {sy:.3g} down")
-                  + ", which keeps it on the same button.")
-        return
-    first = steps[0]
-    countdown(5, f"Switch to the game, on the screen for step 1 ({first['name']})")
-    screen = vision.Screen()               # read the size now: a fullscreen game can change it
+        routine_check(p, rname.lower())
+    else:
+        routine_run(name, rname.lower(), p.routines[rname.lower()][0]["name"])
+
+
+def routine_check(p, rname):
+    """List the steps and draw them on their own screenshots, in the profile's own coordinates."""
+    for i, s in enumerate(p.routines[rname], 1):
+        what = (f"click {s['click'][0]},{s['click'][1]}" if "click" in s else
+                f"type {routines.describe_type(s['type'])}" if "type" in s else f"press {s['key']}")
+        print(f"  {i:>2}. {s['name']:<18} {what:<16} then wait {s['wait']:g}s   ({s['shot']})")
+    for path in routines.draw(p, rname):
+        print(f"Saved {rel(path)}")
+    print("Each magenta cross is where that step clicks, numbered in order.")
+    size = vision.Screen().size
+    if size != p.screen:
+        sx, sy = size[0] / p.screen[0], size[1] / p.screen[1]
+        print(f"These are {p.screen[0]}x{p.screen[1]} coordinates, as the profile was cropped. On your "
+              f"{size[0]}x{size[1]} screen each one is multiplied by {sx:.3g}"
+              + ("" if abs(sx - sy) < 1e-3 else f" across and {sy:.3g} down")
+              + ", which keeps it on the same button.")
+
+
+def routine_run(name, rname, first_step):
+    """Do the routine once now. The profile is fitted after the countdown, when the game is in front (a
+    fullscreen game can change the screen's size)."""
+    countdown(5, f"Switch to the game, on the screen for step 1 ({first_step})")
+    screen = vision.Screen()
     p = profiles.fitted(name, screen.size)
     if rname not in p.routines:
         sys.exit(f"Profile {p} (for this {screen.size[0]}x{screen.size[1]} screen) has no {rname} routine.")
